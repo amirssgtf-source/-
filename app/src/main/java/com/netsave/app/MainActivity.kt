@@ -180,15 +180,14 @@ class MainActivity : ComponentActivity() {
                                             Button(enabled = !serverActive && wifiIp.isNotBlank(), onClick = {
                                                 scope.launch {
                                                     runCatching {
-                                                        val s = LocalPeerServer(applicationContext)
-                                                        s.start()
-                                                        server = s
                                                         wifiIp = LanNetwork.localIpv4(context).orEmpty()
+                                                        check(wifiIp.isNotBlank()) { "اتصال وای‌فای پیدا نشد" }
+                                                        HostKeepAliveService.start(applicationContext)
                                                         address = "http://$wifiIp:8787"
                                                         host = address
-                                                        lanDiscovery.advertise(8787)
-                                                        status = "میزبان روشن شد؛ دستگاه‌های دیگر از بخش اتاق‌ها میزبان را پیدا کنند"
-                                                    }.onFailure { status = "راه‌اندازی میزبان ناموفق: " + it.message }
+                                                        serverActive = true
+                                                        status = "درخواست شروع سرویس میزبان ارسال شد؛ اعلان دائمی NET SAVE را بررسی کنید"
+                                                    }.onFailure { status = "راه‌اندازی میزبان ناموفق: " + (it.message ?: "خطای نامشخص") }
                                                 }
                                             }) { Text("شروع میزبانی") }
                                             OutlinedButton(enabled = serverActive, onClick = {
