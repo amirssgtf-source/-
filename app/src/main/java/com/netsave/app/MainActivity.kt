@@ -10,15 +10,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.lifecycleScope
-import com.netsave.app.security.AesGcmFileCipher
-import com.netsave.app.security.RoomCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,27 +29,37 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 
+private enum class AppPage(val title: String) {
+    HOME("خانه"), ROOMS("اتاق‌ها"), CHAT("گفتگو"), SETTINGS("تنظیمات")
+}
+
 class MainActivity : ComponentActivity() {
     private var server by mutableStateOf<LocalPeerServer?>(null)
-    private var status by mutableStateOf("آماده اتصال به شبکه محلی")
+    private var status by mutableStateOf("برای شروع به وای‌فای مودم وصل شوید")
     private var address by mutableStateOf("")
+    private lateinit var lanDiscovery: LanDiscovery
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lanDiscovery = LanDiscovery(applicationContext)
         setContent {
             MaterialTheme {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
+                var page by remember { mutableStateOf(AppPage.HOME) }
                 var member by remember { mutableStateOf("کاربر-" + (System.currentTimeMillis() % 100000)) }
                 var roomName by remember { mutableStateOf("اتاق من") }
-                var host by remember { mutableStateOf("http://192.168.1.1:8787") }
+                var host by remember { mutableStateOf("") }
                 var roomId by remember { mutableStateOf("") }
                 var invite by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf("") }
                 var messages by remember { mutableStateOf(listOf<String>()) }
                 var files by remember { mutableStateOf(listOf<JSONObject>()) }
+                var rooms by remember { mutableStateOf(listOf<JSONObject>()) }
+                var members by remember { mutableStateOf(listOf<String>()) }
                 var selectedVideo by remember { mutableStateOf<String?>(null) }
                 var busy by remember { mutableStateOf(false) }
+                var wifiIp by remember { mutableStateOf(LanNetwork.localIpv4(context).orEmpty()) }
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                     if (uri != null && roomId.isNotBlank()) {
                         scope.launch {
@@ -63,12 +72,11 @@ class MainActivity : ComponentActivity() {
                                     temp
                                 }
                                 val encrypted = File(cacheDir, source.name + ".nts")
-                                val key = RoomCrypto.key(invite, roomId)
-                                withContext(Dispatchers.IO) { AesGcmFileCipher.encryptFile(source, encrypted, key) }
-                                val displayName = queryName(uri) ?: "file-" + System.currentTimeMillis()
                                 withContext(Dispatchers.IO) {
-                                    upload(host, roomId, member, displayName + ".nts", encrypted)
+                                    AesGcmFileCipher.encryptFile(source, encrypted, RoomCrypto.key(invite, roomId))
                                 }
+                                val displayName = queryName(uri) ?: "file-" + System.currentTimeMillis()
+                                withContext(Dispatchers.IO) { upload(host, roomId, member, displayName + ".nts", encrypted) }
                                 source.delete(); encrypted.delete()
                                 status = "فایل رمزنگاری‌شده ارسال شد"
                                 refreshFiles(host, roomId, member) { files = it }
@@ -79,12 +87,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(roomId, host, member, invite) {
-                    if (roomId.isNotBlank()) {
+                    if (roomId.isNotBlank() && host.isNotBlank()) {
                         while (true) {
                             runCatching {
                                 val key = RoomCrypto.key(invite, roomId)
-                                val rows = withContext(Dispatchers.IO) { get("$host/api/rooms/$roomId/messages?member=" + enc(member)) }
-                                val array = JSONArray(rows)
+                                val response = withContext(Dispatchers.IO) {
+                                    get("$host/api/rooms/$roomId/messages?member=" + enc(member))
+                                }
+                                val array = JSONArray(response)
                                 messages = (0 until array.length()).mapNotNull { i ->
                                     runCatching {
                                         val item = JSONObject(array.getString(i))
@@ -98,148 +108,269 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("NET SAVE", style = MaterialTheme.typography.headlineMedium)
-                    Text("شبکه محلی • بدون نیاز به اینترنت")
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("وضعیت شبکه", style = MaterialTheme.typography.titleMedium)
-                            Text(status)
-                            if (address.isNotBlank()) Text("نشانی این گوشی: $address")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = server == null, onClick = {
-                                    scope.launch {
-                                        runCatching {
-                                            val s = LocalPeerServer(applicationContext)
-                                            s.start(); server = s; address = s.localAddress()
-                                            status = "میزبان محلی روشن است"
-                                        }.onFailure { status = "خطا: " + it.message }
-                                    }
-                                }) { Text("میزبان شو") }
-                                OutlinedButton(enabled = server != null, onClick = {
-                                    server?.stop(); server = null; address = ""; status = "سرویس خاموش شد"
-                                }) { Text("خاموش") }
-                            }
-                        }
+                fun loadRooms() {
+                    if (host.isBlank()) { status = "ابتدا نشانی میزبان را پیدا یا وارد کنید"; return }
+                    scope.launch {
+                        runCatching {
+                            val raw = withContext(Dispatchers.IO) { get("$host/api/rooms") }
+                            val array = JSONArray(raw)
+                            rooms = (0 until array.length()).map { array.getJSONObject(it) }
+                        }.onFailure { status = "دریافت اتاق‌ها ناموفق: " + it.message }
                     }
-                    OutlinedTextField(member, { member = it }, label = { Text("شناسه شما") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان (IP:8787)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(roomName, { roomName = it }, label = { Text("نام اتاق جدید") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = server != null && !busy, onClick = {
-                            scope.launch {
-                                busy = true
-                                runCatching {
-                                    val response = withContext(Dispatchers.IO) { post("$address/api/rooms?name=" + enc(roomName) + "&member=" + enc(member), "") }
-                                    val obj = JSONObject(response)
-                                    roomId = obj.getString("id"); invite = obj.getString("inviteCode"); host = address
-                                    status = "اتاق ساخته شد؛ کد دعوت را محرمانه به اعضا بدهید"
-                                }.onFailure { status = "ساخت اتاق ناموفق: " + it.message }
-                                busy = false
-                            }
-                        }) { Text("ساخت اتاق") }
-                        OutlinedButton(enabled = roomId.isNotBlank(), onClick = {
-                            scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { post("$host/api/rooms/$roomId/leave?member=" + enc(member), "") } }
-                                roomId = ""; invite = ""; messages = emptyList(); files = emptyList(); selectedVideo = null
-                            }
-                        }) { Text("خروج از اتاق") }
-                    }
-                    OutlinedTextField(roomId, { roomId = it }, label = { Text("شناسه اتاق برای ورود") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(invite, { invite = it.trim().uppercase() }, label = { Text("کد دعوت") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = roomId.isNotBlank() && invite.length >= 16 && !busy, onClick = {
-                        scope.launch {
-                            busy = true
-                            runCatching {
-                                withContext(Dispatchers.IO) { post("$host/api/rooms/$roomId/join?member=" + enc(member) + "&code=" + enc(invite), "") }
-                                RoomCrypto.key(invite, roomId)
-                                status = "با موفقیت وارد اتاق شدی"
-                            }.onFailure { status = "ورود ناموفق: " + it.message }
-                            busy = false
-                        }
-                    }) { Text("ورود به اتاق") }
+                }
 
-                    if (roomId.isNotBlank()) {
-                        Divider()
-                        Text("اتاق: $roomId", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("ارسال فایل") }
-                            OutlinedButton(onClick = {
-                                scope.launch { refreshFiles(host, roomId, member) { files = it } }
-                            }) { Text("به‌روزرسانی فایل‌ها") }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(message, { message = it }, label = { Text("پیام رمزنگاری‌شده") }, modifier = Modifier.weight(1f))
-                            Button(enabled = message.isNotBlank() && invite.length >= 16, onClick = {
-                                val draft = message; message = ""
-                                scope.launch {
-                                    runCatching {
-                                        val key = RoomCrypto.key(invite, roomId)
-                                        val encrypted = RoomCrypto.encryptText(draft, key)
-                                        withContext(Dispatchers.IO) { post("$host/api/rooms/$roomId/messages?member=" + enc(member), encrypted) }
-                                    }.onFailure { status = "ارسال پیام ناموفق: " + it.message }
-                                }
-                            }) { Text("ارسال") }
-                        }
-                        Text("گفتگو", style = MaterialTheme.typography.titleSmall)
-                        LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 180.dp)) {
-                            items(messages) { Text(it, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) }
-                        }
-                        Text("فایل‌های اتاق", style = MaterialTheme.typography.titleSmall)
-                        LazyColumn(Modifier.weight(1f, fill = true)) {
-                            items(files) { item ->
-                                val id = item.optString("id")
-                                val name = item.optString("name")
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(name, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            runCatching {
-                                                val encrypted = withContext(Dispatchers.IO) { download("$host/api/rooms/$roomId/files/$id?member=" + enc(member), cacheDir, name) }
-                                                val output = File(getExternalFilesDir(null), name.removeSuffix(".nts"))
-                                                withContext(Dispatchers.IO) { AesGcmFileCipher.decryptFile(encrypted, output, RoomCrypto.key(invite, roomId)) }
-                                                encrypted.delete()
-                                                status = "ذخیره شد: " + output.name
-                                            }.onFailure { status = "دانلود/رمزگشایی ناموفق: " + it.message }
-                                            busy = false
-                                        }
-                                    }) { Text("دریافت") }
-                                    TextButton(onClick = {
-                                        selectedVideo = "$host/api/rooms/$roomId/stream/$id?member=" + enc(member)
-                                    }) { Text("پخش") }
-                                }
+                fun loadMembers() {
+                    if (roomId.isBlank()) return
+                    scope.launch {
+                        runCatching {
+                            val raw = withContext(Dispatchers.IO) { get("$host/api/rooms/$roomId/members?member=" + enc(member)) }
+                            val array = JSONArray(raw)
+                            members = (0 until array.length()).map { array.getString(it) }
+                        }.onFailure { status = "دریافت اعضا ناموفق: " + it.message }
+                    }
+                }
+
+                Scaffold(
+                    bottomBar = {
+                        NavigationBar {
+                            AppPage.values().forEach { item ->
+                                NavigationBarItem(
+                                    selected = page == item,
+                                    onClick = { page = item; if (item == AppPage.ROOMS) loadRooms(); if (item == AppPage.SETTINGS) loadMembers() },
+                                    icon = { Text(when (item) { AppPage.HOME -> "⌂"; AppPage.ROOMS -> "▦"; AppPage.CHAT -> "✉"; AppPage.SETTINGS -> "⚙" }) },
+                                    label = { Text(item.title) }
+                                )
                             }
                         }
-                        selectedVideo?.let { stream ->
-                            Text("پخش ویدئو (فایل‌های رمزنگاری‌شده ابتدا باید رمزگشایی شوند)", style = MaterialTheme.typography.labelMedium)
-                            AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(Uri.parse(stream)); start() } },
-                                modifier = Modifier.fillMaxWidth().height(190.dp))
+                    }
+                ) { padding ->
+                    Column(
+                        Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("NET SAVE", style = MaterialTheme.typography.headlineMedium)
+                        Text("همه دستگاه‌ها روی یک وای‌فای مشترک • بدون نیاز به اینترنت")
+                        when (page) {
+                            AppPage.HOME -> {
+                                Card(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("وضعیت شبکه", style = MaterialTheme.typography.titleLarge)
+                                        Text(if (wifiIp.isBlank()) "وای‌فای متصل یا قابل‌شناسایی نیست" else "وای‌فای متصل • IP این گوشی: $wifiIp")
+                                        Text(status)
+                                        if (address.isNotBlank()) Text("نشانی میزبان: $address")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(enabled = server == null && wifiIp.isNotBlank(), onClick = {
+                                                scope.launch {
+                                                    runCatching {
+                                                        val s = LocalPeerServer(applicationContext)
+                                                        s.start()
+                                                        server = s
+                                                        wifiIp = LanNetwork.localIpv4(context).orEmpty()
+                                                        address = "http://$wifiIp:8787"
+                                                        host = address
+                                                        lanDiscovery.advertise(8787)
+                                                        status = "میزبان روشن شد؛ دستگاه‌های دیگر از بخش اتاق‌ها میزبان را پیدا کنند"
+                                                    }.onFailure { status = "راه‌اندازی میزبان ناموفق: " + it.message }
+                                                }
+                                            }) { Text("شروع میزبانی") }
+                                            OutlinedButton(enabled = server != null, onClick = {
+                                                lanDiscovery.stopAdvertising()
+                                                server?.stop(); server = null; address = ""
+                                                status = "سرویس میزبان خاموش شد"
+                                            }) { Text("خاموش‌کردن") }
+                                        }
+                                        OutlinedButton(onClick = {
+                                            wifiIp = LanNetwork.localIpv4(context).orEmpty()
+                                            status = if (wifiIp.isBlank()) "اتصال وای‌فای پیدا نشد" else "اتصال وای‌فای شناسایی شد"
+                                        }) { Text("بررسی اتصال وای‌فای") }
+                                        OutlinedButton(enabled = host.isNotBlank(), onClick = {
+                                            scope.launch {
+                                                status = runCatching {
+                                                    withContext(Dispatchers.IO) { get("$host/health") }
+                                                }.getOrElse { "میزبان در دسترس نیست: " + it.message }
+                                            }
+                                        }) { Text("آزمایش ارتباط با میزبان") }
+                                    }
+                                }
+                                Text("روش کار", style = MaterialTheme.typography.titleMedium)
+                                Text("۱. همه گوشی‌ها را به همین مودم وصل کنید. ۲. فقط یک گوشی «شروع میزبانی» را بزند. ۳. بقیه از صفحه اتاق‌ها میزبان را پیدا کنند و وارد اتاق شوند.")
+                                Text("توجه: مودم فقط شبکه وای‌فای را فراهم می‌کند؛ گوشی میزبان سرویس اتاق‌ها و فایل‌ها را اجرا می‌کند.")
+                            }
+                            AppPage.ROOMS -> {
+                                Text("اتصال به میزبان", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        status = "در حال جست‌وجوی میزبان در همین وای‌فای…"
+                                        lanDiscovery.discover { found ->
+                                            host = found
+                                            status = "میزبان پیدا شد: $found"
+                                            loadRooms()
+                                        }
+                                    }) { Text("پیداکردن خودکار میزبان") }
+                                    OutlinedButton(onClick = { loadRooms() }) { Text("نمایش اتاق‌ها") }
+                                }
+                                Divider()
+                                Text("ساخت اتاق", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(roomName, { roomName = it }, label = { Text("نام اتاق") }, modifier = Modifier.fillMaxWidth())
+                                Button(enabled = host.isNotBlank() && !busy, onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        runCatching {
+                                            val response = withContext(Dispatchers.IO) {
+                                                post("$host/api/rooms?name=" + enc(roomName) + "&member=" + enc(member), "")
+                                            }
+                                            val obj = JSONObject(response)
+                                            roomId = obj.getString("id")
+                                            invite = obj.getString("inviteCode")
+                                            status = "اتاق ساخته شد؛ کد دعوت را فقط به اعضای موردنظر بدهید"
+                                            page = AppPage.CHAT
+                                            loadRooms()
+                                        }.onFailure { status = "ساخت اتاق ناموفق: " + it.message }
+                                        busy = false
+                                    }
+                                }) { Text("ساخت اتاق جدید") }
+                                Divider()
+                                Text("ورود به اتاق", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(roomId, { roomId = it }, label = { Text("شناسه اتاق") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(invite, { invite = it.trim().uppercase() }, label = { Text("کد دعوت") }, modifier = Modifier.fillMaxWidth())
+                                Button(enabled = host.isNotBlank() && roomId.isNotBlank() && invite.length >= 16 && !busy, onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                post("$host/api/rooms/$roomId/join?member=" + enc(member) + "&code=" + enc(invite), "")
+                                            }
+                                            RoomCrypto.key(invite, roomId)
+                                            status = "با موفقیت وارد اتاق شدی"
+                                            page = AppPage.CHAT
+                                            loadMembers()
+                                        }.onFailure { status = "ورود ناموفق: " + it.message }
+                                        busy = false
+                                    }
+                                }) { Text("ورود به اتاق") }
+                                if (rooms.isNotEmpty()) {
+                                    Divider()
+                                    Text("اتاق‌های روی میزبان", style = MaterialTheme.typography.titleMedium)
+                                    rooms.forEach { item ->
+                                        Card(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp)) {
+                                                Text(item.optString("name"), style = MaterialTheme.typography.titleMedium)
+                                                Text("شناسه: " + item.optString("id") + " • اعضا: " + item.optInt("members"))
+                                                Text("برای ورود، شناسه و کد دعوت لازم است.")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            AppPage.CHAT -> {
+                                if (roomId.isBlank()) {
+                                    Text("هنوز وارد اتاقی نشده‌اید. از صفحه اتاق‌ها اتاق بسازید یا وارد شوید.")
+                                    Button(onClick = { page = AppPage.ROOMS }) { Text("رفتن به اتاق‌ها") }
+                                } else {
+                                    Text("اتاق: $roomId", style = MaterialTheme.typography.titleLarge)
+                                    Text("شناسه شما: $member")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("ارسال فایل رمزنگاری‌شده") }
+                                        OutlinedButton(onClick = { scope.launch { refreshFiles(host, roomId, member) { files = it } } }) { Text("تازه‌سازی فایل‌ها") }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(message, { message = it }, label = { Text("پیام") }, modifier = Modifier.weight(1f))
+                                        Button(enabled = message.isNotBlank() && invite.length >= 16, onClick = {
+                                            val draft = message; message = ""
+                                            scope.launch {
+                                                runCatching {
+                                                    val encrypted = RoomCrypto.encryptText(draft, RoomCrypto.key(invite, roomId))
+                                                    withContext(Dispatchers.IO) {
+                                                        post("$host/api/rooms/$roomId/messages?member=" + enc(member), encrypted)
+                                                    }
+                                                }.onFailure { status = "ارسال پیام ناموفق: " + it.message }
+                                            }
+                                        }) { Text("ارسال") }
+                                    }
+                                    Text("گفتگو", style = MaterialTheme.typography.titleMedium)
+                                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                                        items(messages) { Text(it, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
+                                    }
+                                    Divider()
+                                    Text("فایل‌های اتاق", style = MaterialTheme.typography.titleMedium)
+                                    files.forEach { item ->
+                                        val id = item.optString("id")
+                                        val name = item.optString("name")
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(name, Modifier.weight(1f))
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    busy = true
+                                                    runCatching {
+                                                        val encrypted = withContext(Dispatchers.IO) {
+                                                            download("$host/api/rooms/$roomId/files/$id?member=" + enc(member), cacheDir, name)
+                                                        }
+                                                        val output = File(getExternalFilesDir(null), name.removeSuffix(".nts"))
+                                                        withContext(Dispatchers.IO) {
+                                                            AesGcmFileCipher.decryptFile(encrypted, output, RoomCrypto.key(invite, roomId))
+                                                        }
+                                                        encrypted.delete()
+                                                        status = "فایل رمزگشایی و ذخیره شد: " + output.name
+                                                    }.onFailure { status = "دریافت ناموفق: " + it.message }
+                                                    busy = false
+                                                }
+                                            }) { Text("دریافت") }
+                                            TextButton(onClick = { selectedVideo = "$host/api/rooms/$roomId/stream/$id?member=" + enc(member) }) { Text("پخش") }
+                                        }
+                                    }
+                                    selectedVideo?.let { stream ->
+                                        Text("پخش فایل (فایل رمزنگاری‌شده ابتدا باید دریافت و رمزگشایی شود)")
+                                        AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(Uri.parse(stream)); start() } },
+                                            modifier = Modifier.fillMaxWidth().height(190.dp))
+                                    }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            runCatching { withContext(Dispatchers.IO) { post("$host/api/rooms/$roomId/leave?member=" + enc(member), "") } }
+                                            roomId = ""; invite = ""; messages = emptyList(); files = emptyList(); members = emptyList(); selectedVideo = null
+                                            status = "از اتاق خارج شدید"
+                                            page = AppPage.ROOMS
+                                        }
+                                    }) { Text("خروج از اتاق") }
+                                }
+                            }
+                            AppPage.SETTINGS -> {
+                                Text("تنظیمات شبکه", style = MaterialTheme.typography.titleLarge)
+                                OutlinedTextField(member, { member = it }, label = { Text("شناسه نمایشی شما") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان") }, modifier = Modifier.fillMaxWidth())
+                                Text("وای‌فای فعلی: " + if (wifiIp.isBlank()) "شناسایی نشد" else wifiIp)
+                                OutlinedButton(onClick = { wifiIp = LanNetwork.localIpv4(context).orEmpty() }) { Text("به‌روزرسانی اطلاعات شبکه") }
+                                Divider()
+                                Text("امنیت", style = MaterialTheme.typography.titleLarge)
+                                Text("پیام‌ها و فایل‌ها پیش از ارسال با AES-GCM رمزنگاری می‌شوند. کد دعوت را محرمانه نگه دارید. ارتباط شبکه در نسخه فعلی TLS ندارد و کلیدها از کد دعوت ساخته می‌شوند؛ این نسخه را امنیت سراسریِ تأییدشده تلقی نکنید.")
+                                Divider()
+                                Text("اعضای اتاق فعلی", style = MaterialTheme.typography.titleMedium)
+                                OutlinedButton(onClick = { loadMembers() }, enabled = roomId.isNotBlank()) { Text("به‌روزرسانی اعضا") }
+                                members.forEach { Text("• $it") }
+                                Text("وضعیت: $status")
+                            }
                         }
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                        Text("برای ساخت اتاق، ابتدا «میزبان شو» را بزن. گوشی‌های دیگر باید به همان وای‌فای وصل باشند.")
                     }
                 }
             }
         }
     }
 
-    private fun queryName(uri: Uri): String? {
-        return contentResolver.query(uri, null, null, null, null)?.use { c ->
-            val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+    private fun queryName(uri: Uri): String? =
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
         }
-    }
 
     override fun onDestroy() {
-        server?.stop(); server = null
+        lanDiscovery.stop()
+        server?.stop()
+        server = null
         super.onDestroy()
     }
 }
 
 private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
-
 private fun get(url: String): String = request(url, "GET", null)
 private fun post(url: String, body: String): String = request(url, "POST", body)
 
@@ -255,10 +386,10 @@ private fun request(url: String, method: String, body: String?): String {
     }
     val code = connection.responseCode
     val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
     connection.disconnect()
-    if (code !in 200..299) error("HTTP $code: $text")
-    return text
+    if (code !in 200..299) error("HTTP $code: $response")
+    return response
 }
 
 private fun upload(host: String, room: String, member: String, name: String, file: File): String {
@@ -271,10 +402,10 @@ private fun upload(host: String, room: String, member: String, name: String, fil
     file.inputStream().use { input -> connection.outputStream.use { output -> input.copyTo(output, 65536) } }
     val code = connection.responseCode
     val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
     connection.disconnect()
-    if (code !in 200..299) error("HTTP $code: $text")
-    return text
+    if (code !in 200..299) error("HTTP $code: $response")
+    return response
 }
 
 private fun download(url: String, folder: File, name: String): File {
