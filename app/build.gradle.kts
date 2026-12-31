@@ -33,6 +33,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.ktor:ktor-server-core-jvm:3.0.2")
+    implementation("io.ktor:ktor-server-partial-content-jvm:3.0.2")
     implementation("io.ktor:ktor-server-cio-jvm:3.0.2")
     implementation("io.ktor:ktor-server-websockets-jvm:3.0.2")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:3.0.2")
