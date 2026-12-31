@@ -10,7 +10,6 @@ import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.cio.CIO
-import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.request.receiveStream
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondFile
@@ -22,6 +21,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
+import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import java.io.File
@@ -51,7 +51,6 @@ class LocalPeerServer(private val context: Context) {
         if (engine != null) return
         engine = embeddedServer(CIO, host = "0.0.0.0", port = port) {
             install(WebSockets)
-            install(PartialContent)
             routing {
                 get("/health") { call.respondText("NET SAVE OK") }
 
@@ -154,8 +153,8 @@ class LocalPeerServer(private val context: Context) {
                         call.respondText("forbidden", status = HttpStatusCode.Forbidden)
                     } else {
                         val id = UUID.randomUUID().toString().take(12)
-                        val safe = name.substringAfterLast('/').substringAfterLast('\\\\')
-                            .replace(Regex("[^\\\\p{L}\\\\p{N}._ -]"), "_")
+                        val safe = name.substringAfterLast('/').substringAfterLast('\\')
+                            .replace(Regex("""[^\\p{L}\\p{N}._ -]"""), "_")
                         val file = File(storage, room.id + "_" + id + "_" + safe)
                         call.receiveStream().use { input -> file.outputStream().use { output -> input.copyTo(output, 65536) } }
                         val item = SharedFile(id, safe, member, file)
