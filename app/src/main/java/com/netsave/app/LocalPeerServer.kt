@@ -154,7 +154,7 @@ class LocalPeerServer(private val context: Context) {
                     } else {
                         val id = UUID.randomUUID().toString().take(12)
                         val safe = name.substringAfterLast('/').substringAfterLast('\\')
-                            .replace(Regex("""[^\\p{L}\\p{N}._ -]"""), "_")
+                            .replace(Regex("""[^\p{L}\p{N}._ -]"""), "_")
                         val file = File(storage, room.id + "_" + id + "_" + safe)
                         call.receiveStream().use { input -> file.outputStream().use { output -> input.copyTo(output, 65536) } }
                         val item = SharedFile(id, safe, member, file)
@@ -248,6 +248,6 @@ class LocalPeerServer(private val context: Context) {
         return "http://" + InetAddress.getByAddress(bytes).hostAddress + ":" + port
     }
 
-    private fun esc(value: String): String = value.replace("\\\\", "\\\\\\\\")
-        .replace("\"", "\\\\"").replace("\n", "\\\\n").replace("\r", "\\\\r")
+    private fun esc(value: String): String = value.replace("\\", "\\\\")
+        .replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
 }
