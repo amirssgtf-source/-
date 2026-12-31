@@ -14,6 +14,7 @@ import io.ktor.server.request.receiveStream
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.delete
@@ -51,6 +52,7 @@ class LocalPeerServer(private val context: Context) {
         if (engine != null) return
         engine = embeddedServer(CIO, host = "0.0.0.0", port = port) {
             install(WebSockets)
+            install(PartialContent)
             routing {
                 get("/health") { call.respondText("NET SAVE OK") }
 
