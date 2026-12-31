@@ -84,7 +84,9 @@ class LocalPeerServer(private val context: Context) {
                     if (room == null || member.isBlank() || room.inviteCode != code) {
                         call.respondText("invalid room or code", status = HttpStatusCode.Forbidden)
                     } else {
-                        room.members.add(member.take(48))
+                        val safeMember = member.take(48)
+                        room.members.add(safeMember)
+                        room.files.values.forEach { it.allowed.add(safeMember) }
                         call.respondText("{\"joined\":true,\"roomId\":\"" + room.id + "\"}")
                     }
                 }
@@ -160,7 +162,7 @@ class LocalPeerServer(private val context: Context) {
                         val file = File(storage, room.id + "_" + id + "_" + safe)
                         call.receiveStream().use { input -> file.outputStream().use { output -> input.copyTo(output, 65536) } }
                         val item = SharedFile(id, safe, member, file)
-                        item.allowed.add(member)
+                        item.allowed.addAll(room.members)
                         room.files[id] = item
                         call.respondText("{\"id\":\"" + id + "\",\"name\":\"" + esc(safe) + "\",\"bytes\":" + file.length() + "}")
                     }
