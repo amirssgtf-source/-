@@ -3,6 +3,7 @@ package com.netsave.app
 import android.net.Uri
 import android.os.Bundle
 import android.widget.VideoView
+import android.widget.MediaController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,7 +47,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         lanDiscovery = LanDiscovery(applicationContext)
         setContent {
-            MaterialTheme {
+            var themeName by remember { mutableStateOf("آبی") }
+            val appColors = when (themeName) {
+                "سبز" -> lightColorScheme(primary = Color(0xFF18794E), secondary = Color(0xFF4F8069), tertiary = Color(0xFF8B6F47))
+                "بنفش" -> lightColorScheme(primary = Color(0xFF6750A4), secondary = Color(0xFF7E67B8), tertiary = Color(0xFF9A789B))
+                "تیره" -> darkColorScheme(primary = Color(0xFF9AB7FF), secondary = Color(0xFFB5C8E8), tertiary = Color(0xFFD4B6E8))
+                else -> lightColorScheme(primary = Color(0xFF2457A7), secondary = Color(0xFF526B91), tertiary = Color(0xFF547C9A))
+            }
+            MaterialTheme(colorScheme = appColors) {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 var page by remember { mutableStateOf(AppPage.HOME) }
@@ -59,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 var files by remember { mutableStateOf(listOf<JSONObject>()) }
                 var rooms by remember { mutableStateOf(listOf<JSONObject>()) }
                 var members by remember { mutableStateOf(listOf<String>()) }
-                var selectedVideo by remember { mutableStateOf<String?>(null) }
+                var selectedVideo by remember { mutableStateOf<File?>(null) }
                 var busy by remember { mutableStateOf(false) }
                 var wifiIp by remember { mutableStateOf(LanNetwork.localIpv4(context).orEmpty()) }
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -105,13 +114,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             sync.onSuccess {
-                                messages = it
+                                messages = it.takeLast(100)
                                 runCatching { refreshFiles(host, roomId, member) { files = it } }
                                     .onFailure { status = "به‌روزرسانی فایل‌ها ناموفق: " + (it.message ?: "خطای نامشخص") }
                             }.onFailure {
                                 status = "همگام‌سازی پیام‌ها ناموفق: " + (it.message ?: "خطای نامشخص")
                             }
-                            delay(1800)
+                            delay(3000)
                         }
                     }
                 }
@@ -297,8 +306,8 @@ class MainActivity : ComponentActivity() {
                                         }) { Text("ارسال") }
                                     }
                                     Text("گفتگو", style = MaterialTheme.typography.titleMedium)
-                                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
-                                        items(messages) { Text(it, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
+                                    Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                                        messages.forEach { line -> Text(line, Modifier.fillMaxWidth().padding(vertical = 4.dp)) }
                                     }
                                     Divider()
                                     Text("فایل‌های اتاق", style = MaterialTheme.typography.titleMedium)
@@ -324,13 +333,44 @@ class MainActivity : ComponentActivity() {
                                                     busy = false
                                                 }
                                             }) { Text("دریافت") }
-                                            TextButton(onClick = { selectedVideo = "$host/api/rooms/$roomId/stream/$id?member=" + enc(member) }) { Text("پخش") }
+                                            TextButton(enabled = !busy, onClick = {
+                                                scope.launch {
+                                                    busy = true
+                                                    status = "در حال دریافت و رمزگشایی ویدیو…"
+                                                    runCatching {
+                                                        withContext(Dispatchers.IO) {
+                                                            val encrypted = download("$host/api/rooms/$roomId/stream/$id?member=" + enc(member), cacheDir, name)
+                                                            val playableName = name.removeSuffix(".nts").ifBlank { "video-$id" }
+                                                            val output = File(cacheDir, "netsave-play-$id-$playableName")
+                                                            AesGcmFileCipher.decryptFile(encrypted, output, RoomCrypto.key(invite, roomId))
+                                                            encrypted.delete()
+                                                            output
+                                                        }
+                                                    }.onSuccess {
+                                                        selectedVideo = it
+                                                        status = "ویدیو آماده پخش است"
+                                                    }.onFailure {
+                                                        status = "پخش ویدیو ناموفق: " + (it.message ?: "خطای نامشخص")
+                                                    }
+                                                    busy = false
+                                                }
+                                            }) { Text("پخش") }
                                         }
                                     }
-                                    selectedVideo?.let { stream ->
-                                        Text("پخش فایل (فایل رمزنگاری‌شده ابتدا باید دریافت و رمزگشایی شود)")
-                                        AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(Uri.parse(stream)); start() } },
-                                            modifier = Modifier.fillMaxWidth().height(190.dp))
+                                    selectedVideo?.let { videoFile ->
+                                        Text("پخش ویدیو: " + videoFile.name.removePrefix("netsave-play-"))
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                val player = VideoView(ctx)
+                                                val controller = MediaController(ctx)
+                                                controller.setAnchorView(player)
+                                                player.setMediaController(controller)
+                                                player.setVideoURI(Uri.fromFile(videoFile))
+                                                player.setOnPreparedListener { media -> media.start() }
+                                                player
+                                            },
+                                            modifier = Modifier.fillMaxWidth().height(230.dp)
+                                        )
                                     }
                                     OutlinedButton(onClick = {
                                         scope.launch {
@@ -343,6 +383,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             AppPage.SETTINGS -> {
+                                Text("ظاهر برنامه", style = MaterialTheme.typography.titleLarge)
+                                Text("انتخاب تم رنگی")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("آبی", "سبز", "بنفش", "تیره").forEach { choice ->
+                                        FilterChip(selected = themeName == choice, onClick = { themeName = choice }, label = { Text(choice) })
+                                    }
+                                }
+                                Divider()
                                 Text("تنظیمات شبکه", style = MaterialTheme.typography.titleLarge)
                                 OutlinedTextField(member, { member = it }, label = { Text("شناسه نمایشی شما") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان") }, modifier = Modifier.fillMaxWidth())
