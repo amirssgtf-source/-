@@ -38,7 +38,7 @@ private enum class AppPage(val title: String) {
 }
 
 class MainActivity : ComponentActivity() {
-    private var server by mutableStateOf<LocalPeerServer?>(null)
+    private var serverActive by mutableStateOf(false)
     private var status by mutableStateOf("برای شروع به وای‌فای مودم وصل شوید")
     private var address by mutableStateOf("")
     private lateinit var lanDiscovery: LanDiscovery
@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lanDiscovery = LanDiscovery(applicationContext)
+        serverActive = HostKeepAliveService.isRunning
         setContent {
             var themeName by remember { mutableStateOf("آبی") }
             val appColors = when (themeName) {
@@ -176,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                         Text(status)
                                         if (address.isNotBlank()) Text("نشانی میزبان: $address")
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(enabled = server == null && wifiIp.isNotBlank(), onClick = {
+                                            Button(enabled = !serverActive && wifiIp.isNotBlank(), onClick = {
                                                 scope.launch {
                                                     runCatching {
                                                         val s = LocalPeerServer(applicationContext)
@@ -190,9 +191,9 @@ class MainActivity : ComponentActivity() {
                                                     }.onFailure { status = "راه‌اندازی میزبان ناموفق: " + it.message }
                                                 }
                                             }) { Text("شروع میزبانی") }
-                                            OutlinedButton(enabled = server != null, onClick = {
-                                                lanDiscovery.stopAdvertising()
-                                                server?.stop(); server = null; address = ""
+                                            OutlinedButton(enabled = serverActive, onClick = {
+                                                HostKeepAliveService.stop(applicationContext)
+                                                serverActive = false; address = ""
                                                 status = "سرویس میزبان خاموش شد"
                                             }) { Text("خاموش‌کردن") }
                                         }
@@ -420,8 +421,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         lanDiscovery.stop()
-        server?.stop()
-        server = null
         super.onDestroy()
     }
 }
