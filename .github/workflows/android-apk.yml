@@ -1,4 +1,5 @@
 name: Build Android APK
+# CI also builds the shared Wi-Fi feature branch.
 
 on:
   push:
