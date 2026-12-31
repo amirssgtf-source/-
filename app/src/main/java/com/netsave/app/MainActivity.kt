@@ -91,19 +91,25 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(roomId, host, member, invite) {
                     if (roomId.isNotBlank() && host.isNotBlank()) {
                         while (true) {
-                            runCatching {
-                                val key = RoomCrypto.key(invite, roomId)
-                                val response = withContext(Dispatchers.IO) {
-                                    get("$host/api/rooms/$roomId/messages?member=" + enc(member))
+                            val sync = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val key = RoomCrypto.key(invite, roomId)
+                                    val response = get("$host/api/rooms/$roomId/messages?member=" + enc(member))
+                                    val array = JSONArray(response)
+                                    (0 until array.length()).mapNotNull { i ->
+                                        runCatching {
+                                            val item = JSONObject(array.getString(i))
+                                            item.getString("from") + ": " + RoomCrypto.decryptText(item.getString("payload"), key)
+                                        }.getOrNull()
+                                    }
                                 }
-                                val array = JSONArray(response)
-                                messages = (0 until array.length()).mapNotNull { i ->
-                                    runCatching {
-                                        val item = JSONObject(array.getString(i))
-                                        item.getString("from") + ": " + RoomCrypto.decryptText(item.getString("payload"), key)
-                                    }.getOrNull()
-                                }
-                                refreshFiles(host, roomId, member) { files = it }
+                            }
+                            sync.onSuccess {
+                                messages = it
+                                runCatching { refreshFiles(host, roomId, member) { files = it } }
+                                    .onFailure { status = "به‌روزرسانی فایل‌ها ناموفق: " + (it.message ?: "خطای نامشخص") }
+                            }.onFailure {
+                                status = "همگام‌سازی پیام‌ها ناموفق: " + (it.message ?: "خطای نامشخص")
                             }
                             delay(1800)
                         }
@@ -282,8 +288,8 @@ class MainActivity : ComponentActivity() {
                                             val draft = message; message = ""
                                             scope.launch {
                                                 runCatching {
-                                                    val encrypted = RoomCrypto.encryptText(draft, RoomCrypto.key(invite, roomId))
                                                     withContext(Dispatchers.IO) {
+                                                        val encrypted = RoomCrypto.encryptText(draft, RoomCrypto.key(invite, roomId))
                                                         post("$host/api/rooms/$roomId/messages?member=" + enc(member), encrypted)
                                                     }
                                                 }.onFailure { status = "ارسال پیام ناموفق: " + it.message }
