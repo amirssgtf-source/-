@@ -3,7 +3,8 @@ package com.netsave.app
 import android.content.Context
 import android.net.wifi.WifiManager
 import io.ktor.server.application.call
-import io.ktor.server.engine.ApplicationEngine
+import io.ktor.server.application.install
+import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.cio.CIO
 import io.ktor.server.response.respondText
@@ -17,7 +18,7 @@ import io.ktor.websocket.send
 import java.net.InetAddress
 
 class LocalPeerServer(private val context: Context) {
-    private var engine: ApplicationEngine? = null
+    private var engine: EmbeddedServer<*, *>? = null
     private val port = 8787
 
     fun start() {
