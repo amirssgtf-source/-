@@ -28,6 +28,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import com.netsave.app.security.AesGcmFileCipher
+import com.netsave.app.security.RoomCrypto
 
 private enum class AppPage(val title: String) {
     HOME("خانه"), ROOMS("اتاق‌ها"), CHAT("گفتگو"), SETTINGS("تنظیمات")
