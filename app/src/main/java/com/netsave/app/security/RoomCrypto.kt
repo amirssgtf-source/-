@@ -1,6 +1,6 @@
 package com.netsave.app.security
 
-import java.security.spec.PBEKeySpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.SecretKeySpec
