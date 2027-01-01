@@ -147,7 +147,7 @@ private fun SmartZoneScreen(initialHost: String?, initialRoomId: String?, initia
         OutlinedTextField(roomId, { roomId = it.trim() }, label = { Text("شناسه اتاق") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(member, { member = it.trim() }, label = { Text("شناسه شما در اتاق") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         ScrollableTabRow(selectedTabIndex = tab) {
-            listOf("رادار دوستان", "گاوصندوق", "نقشه شبکه").forEachIndexed { index, title ->
+            listOf("رادار دوستان", "گاوصندوق", "نقشه شبکه", "تنظیمات").forEachIndexed { index, title ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
             }
         }
@@ -197,7 +197,7 @@ private fun SmartZoneScreen(initialHost: String?, initialRoomId: String?, initia
                 Text("کلید در Android Keystore نگهداری می‌شود؛ بازیابی و خروجی فایل هنوز اضافه نشده است.",
                     style = MaterialTheme.typography.bodySmall)
             }
-            else -> {
+            2 -> {
                 Text("نقشه زنده شبکه", style = MaterialTheme.typography.titleMedium)
                 Text("اعضایی که در ۴۵ ثانیه اخیر موقعیت فرستاده‌اند: ${peers.size}")
                 NetworkGraphic(peers.size)
@@ -206,6 +206,23 @@ private fun SmartZoneScreen(initialHost: String?, initialRoomId: String?, initia
                 }
                 Text("نمودار، توپولوژی اتاق با میزبان مرکزی را نشان می‌دهد؛ مسیر واقعی بسته‌ها نیست.",
                     style = MaterialTheme.typography.bodySmall)
+            }
+            else -> {
+                val prefs = remember { context.getSharedPreferences("dark_net_profile", Context.MODE_PRIVATE) }
+                var displayName by remember { mutableStateOf(prefs.getString("display_name", member).orEmpty()) }
+                var compactMode by remember { mutableStateOf(prefs.getBoolean("compact_mode", false)) }
+                Text("تنظیمات شخصی", style = MaterialTheme.typography.titleLarge)
+                Text("پروفایل و رفتار برنامه DARK NET را مدیریت کنید.")
+                OutlinedTextField(displayName, { displayName = it }, label = { Text("نام نمایشی") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("چیدمان فشرده")
+                    Switch(checked = compactMode, onCheckedChange = { compactMode = it })
+                }
+                Button(onClick = {
+                    prefs.edit().putString("display_name", displayName).putBoolean("compact_mode", compactMode).apply()
+                    status = "تنظیمات شخصی ذخیره شد"
+                }, modifier = Modifier.fillMaxWidth()) { Text("ذخیره تنظیمات") }
+                Text("حریم خصوصی: فایل‌های گاوصندوق در حافظه خصوصی برنامه رمزگذاری می‌شوند.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
