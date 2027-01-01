@@ -41,7 +41,11 @@ class LocalPeerServer(private val context: Context) {
         val id: String, val name: String, val inviteCode: String,
         val members: MutableSet<String> = ConcurrentHashMap.newKeySet(),
         val messages: MutableList<String> = mutableListOf(),
-        val files: MutableMap<String, SharedFile> = ConcurrentHashMap()
+        val files: MutableMap<String, SharedFile> = ConcurrentHashMap(),
+        val presence: MutableMap<String, Presence> = ConcurrentHashMap()
+    )
+    private data class Presence(
+        val latitude: Double, val longitude: Double, val accuracy: Float, val updatedAt: Long
     )
     private data class SharedFile(
         val id: String, val name: String, val owner: String, val file: File,
@@ -118,6 +122,38 @@ class LocalPeerServer(private val context: Context) {
                     val member = call.request.queryParameters["member"].orEmpty()
                     if (room == null || member !in room.members) call.respondText("forbidden", status = HttpStatusCode.Forbidden)
                     else call.respondText(room.members.joinToString(prefix = "[", postfix = "]") { "\"" + esc(it) + "\"" })
+                }
+
+                post("/api/rooms/{id}/presence") {
+                    val room = rooms[call.parameters["id"]]
+                    val member = call.request.queryParameters["member"].orEmpty()
+                    val lat = call.request.queryParameters["lat"]?.toDoubleOrNull()
+                    val lon = call.request.queryParameters["lon"]?.toDoubleOrNull()
+                    val accuracy = call.request.queryParameters["accuracy"]?.toFloatOrNull() ?: 0f
+                    if (room == null || member !in room.members || lat == null || lon == null ||
+                        !lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                        call.respondText("invalid presence", status = HttpStatusCode.BadRequest)
+                    } else {
+                        room.presence[member] = Presence(lat, lon, accuracy.coerceAtLeast(0f), System.currentTimeMillis())
+                        call.respondText("{\"updated\":true}")
+                    }
+                }
+
+                get("/api/rooms/{id}/presence") {
+                    val room = rooms[call.parameters["id"]]
+                    val member = call.request.queryParameters["member"].orEmpty()
+                    if (room == null || member !in room.members) {
+                        call.respondText("forbidden", status = HttpStatusCode.Forbidden)
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val active = room.presence.entries.filter { now - it.value.updatedAt <= 45_000L }
+                        call.respondText(active.joinToString(prefix = "[", postfix = "]") { entry ->
+                            val p = entry.value
+                            "{\"member\":\"" + esc(entry.key) + "\",\"lat\":" + p.latitude +
+                                ",\"lon\":" + p.longitude + ",\"accuracy\":" + p.accuracy +
+                                ",\"updatedAt\":" + p.updatedAt + "}"
+                        })
+                    }
                 }
 
                 get("/api/rooms/{id}/messages") {
