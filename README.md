@@ -30,3 +30,12 @@ The radar requires both devices to be in the same local room and able to reach t
 
 ## Build
 Open the project in Android Studio, allow Gradle sync, and run the `app` configuration on an Android device.
+## App navigation
+The main app is organized into five bottom-navigation sections:
+- Home: network status and Smart Zone shortcuts.
+- Connection: local host controls, room creation and joining.
+- Chat: encrypted room messages and file sharing.
+- Profile: display name, short bio and member identifier.
+- Settings: selectable visual themes (Minimal, Cyberpunk, Military, Space and Dark Net) and compact layout preference.
+
+Profile and settings preferences are stored locally on the device.
