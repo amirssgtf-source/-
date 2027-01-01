@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = darkColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF00D6C9), secondary = androidx.compose.ui.graphics.Color(0xFF7C83FF), background = androidx.compose.ui.graphics.Color(0xFF080B12), surface = androidx.compose.ui.graphics.Color(0xFF111827))) {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 var member by remember { mutableStateOf("کاربر-" + (System.currentTimeMillis() % 100000)) }
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("NET SAVE", style = MaterialTheme.typography.headlineMedium)
+                    Text("DARK NET", style = MaterialTheme.typography.headlineMedium)
                     Text("شبکه محلی • بدون نیاز به اینترنت")
                     Button(onClick = {
                         context.startActivity(Intent(context, SmartZoneActivity::class.java).apply {
