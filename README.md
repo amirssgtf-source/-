@@ -1,19 +1,26 @@
 # NET SAVE
 
-NET SAVE is an Android application for sharing files and messages over a private local Wi-Fi network without requiring internet access.
+NET SAVE is an Android application for sharing messages and files over a private local Wi-Fi network without requiring internet access.
 
-## First milestone
-- Phones join the same Wi-Fi access point (the Mobinnet router can operate as a LAN access point even when WAN is unavailable, if its Wi-Fi remains enabled).
-- Each phone can host a local HTTP/WebSocket service.
-- Nearby peers are discovered with Android Network Service Discovery (NSD).
-- File sharing is permission-based.
-- Message and file encryption are planned with authenticated encryption (AES-256-GCM) and secure key establishment.
+## Smart Zone
+- Friend radar: Android location updates are shared with members of the same room through the host's local API. The UI calculates approximate distance and relative bearing from GPS coordinates.
+- Live room map: shows members that have reported a location within the last 45 seconds, using a host-centred room topology.
+- Encrypted vault: encrypts selected files with AES-256-GCM and stores the key in Android Keystore.
 
-## Smart Zone (early implementation)
-- A separate Smart Zone launcher entry contains the friend-radar, encrypted-vault, and network-map screens.
-- The local vault encrypts files with AES-256-GCM and stores its key in Android Keystore.
-- The radar and network-map screens currently contain UI prototypes. Live GPS exchange, authenticated peer presence, and real packet-route telemetry are not connected yet.
-- The vault currently supports encrypting and deleting stored items. Restore/decrypt and export workflows are not yet implemented.
+## How to use Smart Zone
+1. Connect both phones to the same Wi-Fi network.
+2. On the host phone, start the NET SAVE host and create a room.
+3. On the second phone, join that room using its room ID and invitation code.
+4. Open **SMART ZONE** on both phones. Enter the same host address and room ID, and enter each phone's exact room member ID.
+5. Grant location permission on both phones. The radar and map refresh approximately every six seconds.
+
+The radar requires both devices to be in the same local room and able to reach the host. GPS does not provide a remote phone's location by itself; each phone must share its location through the room API. Indoor GPS accuracy may be poor.
+
+## Security and privacy notes
+- Location coordinates are sent to the room host over the local HTTP connection. This implementation does not yet encrypt location presence end-to-end. Use only a trusted local network and share room invitation codes privately.
+- The vault currently supports encryption and deletion. Decryption/export and authenticated cross-device vault migration are not implemented.
+- The host's room and presence state are in memory and are lost when the host service stops.
+- This is an early implementation and has not yet been built or tested on physical devices. Do not treat it as a security-audited product.
 
 ## Requirements
 - Android Studio
@@ -22,7 +29,4 @@ NET SAVE is an Android application for sharing files and messages over a private
 - Minimum Android version: 8.0 (API 26)
 
 ## Build
-Open this repository in Android Studio and let Gradle sync. Then run the `app` configuration on an Android device connected to the same Wi-Fi network as another test device.
-
-## Security status
-This repository is an early project scaffold. Do not use it for sensitive data until secure pairing, key verification, encrypted transfer, and security tests are implemented. The local vault key is device-bound; encrypted vault files will not be recoverable on another device unless an authenticated key-migration feature is added. Never commit passwords, private keys, or real user data.
+Open the project in Android Studio, allow Gradle sync, and run the `app` configuration on an Android device.
