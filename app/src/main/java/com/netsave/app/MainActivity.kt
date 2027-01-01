@@ -1,6 +1,7 @@
 package com.netsave.app
 
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
@@ -101,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("NET SAVE", style = MaterialTheme.typography.headlineMedium)
                     Text("شبکه محلی • بدون نیاز به اینترنت")
+                    Button(onClick = {
+                        context.startActivity(Intent(context, SmartZoneActivity::class.java))
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ورود به SMART ZONE")
+                    }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("وضعیت شبکه", style = MaterialTheme.typography.titleMedium)
