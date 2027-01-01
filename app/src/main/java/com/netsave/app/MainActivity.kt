@@ -103,7 +103,11 @@ class MainActivity : ComponentActivity() {
                     Text("NET SAVE", style = MaterialTheme.typography.headlineMedium)
                     Text("شبکه محلی • بدون نیاز به اینترنت")
                     Button(onClick = {
-                        context.startActivity(Intent(context, SmartZoneActivity::class.java))
+                        context.startActivity(Intent(context, SmartZoneActivity::class.java).apply {
+                            putExtra("host", host)
+                            putExtra("roomId", roomId)
+                            putExtra("member", member)
+                        })
                     }, modifier = Modifier.fillMaxWidth()) {
                         Text("ورود به SMART ZONE")
                     }
