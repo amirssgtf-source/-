@@ -1,6 +1,6 @@
-# NET SAVE
+# DARK NET
 
-NET SAVE is an Android application for sharing messages and files over a private local Wi-Fi network without requiring internet access.
+DARK NET is an Android application for sharing messages and files over a private local Wi-Fi network without requiring internet access.
 
 ## Smart Zone
 - Friend radar: Android location updates are shared with members of the same room through the host's local API. The UI calculates approximate distance and relative bearing from GPS coordinates.
@@ -9,7 +9,7 @@ NET SAVE is an Android application for sharing messages and files over a private
 
 ## How to use Smart Zone
 1. Connect both phones to the same Wi-Fi network.
-2. On the host phone, start the NET SAVE host and create a room.
+2. On the host phone, start the DARK NET host and create a room.
 3. On the second phone, join that room using its room ID and invitation code.
 4. Open **SMART ZONE** on both phones. Enter the same host address and room ID, and enter each phone's exact room member ID.
 5. Grant location permission on both phones. The radar and map refresh approximately every six seconds.
