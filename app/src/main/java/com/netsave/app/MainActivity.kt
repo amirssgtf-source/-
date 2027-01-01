@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -39,8 +41,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF00D6C9), secondary = androidx.compose.ui.graphics.Color(0xFF7C83FF), background = androidx.compose.ui.graphics.Color(0xFF080B12), surface = androidx.compose.ui.graphics.Color(0xFF111827))) {
-                val context = LocalContext.current
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("dark_net_profile", MODE_PRIVATE) }
+            var selectedPage by remember { mutableStateOf("home") }
+            var displayName by remember { mutableStateOf(prefs.getString("display_name", "کاربر DARK NET").orEmpty()) }
+            var profileAbout by remember { mutableStateOf(prefs.getString("profile_about", "").orEmpty()) }
+            var themeName by remember { mutableStateOf(prefs.getString("theme_name", "مینیمال").orEmpty()) }
+            var compactMode by remember { mutableStateOf(prefs.getBoolean("compact_mode", false)) }
+            val accent = when (themeName) {
+                "سایبرپانک" -> androidx.compose.ui.graphics.Color(0xFFFF3DAA)
+                "نظامی" -> androidx.compose.ui.graphics.Color(0xFF8BAA55)
+                "فضایی" -> androidx.compose.ui.graphics.Color(0xFF668CFF)
+                "دارک‌نت" -> androidx.compose.ui.graphics.Color(0xFFFF5555)
+                else -> androidx.compose.ui.graphics.Color(0xFF168BFF)
+            }
+            MaterialTheme(colorScheme = darkColorScheme(primary = accent, secondary = androidx.compose.ui.graphics.Color(0xFF7C83FF), background = androidx.compose.ui.graphics.Color(0xFF080B12), surface = androidx.compose.ui.graphics.Color(0xFF111827))) {
                 val scope = rememberCoroutineScope()
                 var member by remember { mutableStateOf("کاربر-" + (System.currentTimeMillis() % 100000)) }
                 var roomName by remember { mutableStateOf("اتاق من") }
@@ -99,43 +114,69 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("DARK NET", style = MaterialTheme.typography.headlineMedium)
-                    Text("شبکه محلی • بدون نیاز به اینترنت")
-                    Button(onClick = {
-                        context.startActivity(Intent(context, SmartZoneActivity::class.java).apply {
-                            putExtra("host", host)
-                            putExtra("roomId", roomId)
-                            putExtra("member", member)
-                        })
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text("ورود به SMART ZONE")
-                    }
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("وضعیت شبکه", style = MaterialTheme.typography.titleMedium)
-                            Text(status)
-                            if (address.isNotBlank()) Text("نشانی این گوشی: $address")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = server == null, onClick = {
-                                    scope.launch {
-                                        runCatching {
-                                            val s = LocalPeerServer(applicationContext)
-                                            s.start(); server = s; address = s.localAddress()
-                                            status = "میزبان محلی روشن است"
-                                        }.onFailure { status = "خطا: " + it.message }
-                                    }
-                                }) { Text("میزبان شو") }
-                                OutlinedButton(enabled = server != null, onClick = {
-                                    server?.stop(); server = null; address = ""; status = "سرویس خاموش شد"
-                                }) { Text("خاموش") }
+                Scaffold(
+                    bottomBar = {
+                        NavigationBar {
+                            listOf("home" to "خانه", "connect" to "اتصال", "chat" to "گفتگو", "profile" to "پروفایل", "settings" to "تنظیمات").forEach { (key, label) ->
+                                NavigationBarItem(
+                                    selected = selectedPage == key,
+                                    onClick = { selectedPage = key },
+                                    icon = { Text(when (key) { "home" -> "⌂"; "connect" -> "↔"; "chat" -> "▤"; "profile" -> "●"; else -> "⚙" }) },
+                                    label = { Text(label) }
+                                )
                             }
                         }
                     }
-                    OutlinedTextField(member, { member = it }, label = { Text("شناسه شما") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان (IP:8787)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(roomName, { roomName = it }, label = { Text("نام اتاق جدید") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ) { scaffoldPadding ->
+                    Column(
+                        Modifier.fillMaxSize().padding(scaffoldPadding).padding(14.dp)
+                            .then(if (selectedPage == "chat") Modifier else Modifier.verticalScroll(rememberScrollState())),
+                        verticalArrangement = Arrangement.spacedBy(if (compactMode) 6.dp else 10.dp)
+                    ) {
+                    if (selectedPage == "home") {
+                        Text("DARK NET", style = MaterialTheme.typography.headlineMedium)
+                        Text("شبکه محلی • بدون نیاز به اینترنت")
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("خوش آمدی، $displayName", style = MaterialTheme.typography.titleMedium)
+                                Text(if (roomId.isBlank()) "هنوز به اتاقی متصل نیستی." else "اتصال فعال • اتاق $roomId")
+                                Button(onClick = { selectedPage = "connect" }, modifier = Modifier.fillMaxWidth()) { Text("مدیریت اتصال") }
+                                OutlinedButton(onClick = {
+                                    context.startActivity(Intent(context, SmartZoneActivity::class.java).apply {
+                                        putExtra("host", host); putExtra("roomId", roomId); putExtra("member", member)
+                                    })
+                                }, modifier = Modifier.fillMaxWidth()) { Text("ورود به SMART ZONE") }
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("وضعیت شبکه", style = MaterialTheme.typography.titleMedium)
+                                Text(status)
+                                if (address.isNotBlank()) Text("نشانی این گوشی: $address")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = server == null, onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                val s = LocalPeerServer(applicationContext)
+                                                s.start(); server = s; address = s.localAddress()
+                                                status = "میزبان محلی روشن است"
+                                            }.onFailure { status = "خطا: " + it.message }
+                                        }
+                                    }) { Text("میزبان شو") }
+                                    OutlinedButton(enabled = server != null, onClick = {
+                                        server?.stop(); server = null; address = ""; status = "سرویس خاموش شد"
+                                    }) { Text("خاموش") }
+                                }
+                            }
+                        }
+                    }
+                    if (selectedPage == "connect") {
+                        Text("اتصال و اتاق‌ها", style = MaterialTheme.typography.headlineSmall)
+                        Text("برای ارتباط، هر دو گوشی باید به یک شبکه Wi-Fi محلی متصل باشند.")
+                        OutlinedTextField(member, { member = it }, label = { Text("شناسه شما") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("نشانی میزبان (IP:8787)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(roomName, { roomName = it }, label = { Text("نام اتاق جدید") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = server != null && !busy, onClick = {
                             scope.launch {
                                 busy = true
@@ -168,8 +209,46 @@ class MainActivity : ComponentActivity() {
                             busy = false
                         }
                     }) { Text("ورود به اتاق") }
+                    }
 
-                    if (roomId.isNotBlank()) {
+                    if (selectedPage == "profile") {
+                        Text("پروفایل کاربری", style = MaterialTheme.typography.headlineSmall)
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("●", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+                                OutlinedTextField(displayName, { displayName = it }, label = { Text("نام نمایشی") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(profileAbout, { profileAbout = it }, label = { Text("درباره من") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                                OutlinedTextField(member, { member = it }, label = { Text("شناسه کاربری") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Button(onClick = {
+                                    prefs.edit().putString("display_name", displayName).putString("profile_about", profileAbout).apply()
+                                    status = "پروفایل ذخیره شد"
+                                }, modifier = Modifier.fillMaxWidth()) { Text("ذخیره پروفایل") }
+                            }
+                        }
+                    }
+
+                    if (selectedPage == "settings") {
+                        Text("تنظیمات برنامه", style = MaterialTheme.typography.headlineSmall)
+                        Text("شخصی‌سازی ظاهر و رفتار DARK NET")
+                        Text("پوسته برنامه", style = MaterialTheme.typography.titleMedium)
+                        listOf("مینیمال", "سایبرپانک", "نظامی", "فضایی", "دارک‌نت").forEach { option ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(option)
+                                RadioButton(selected = themeName == option, onClick = { themeName = option })
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("چیدمان فشرده")
+                            Switch(checked = compactMode, onCheckedChange = { compactMode = it })
+                        }
+                        Button(onClick = {
+                            prefs.edit().putString("theme_name", themeName).putBoolean("compact_mode", compactMode).apply()
+                            status = "تنظیمات ذخیره شد"
+                        }, modifier = Modifier.fillMaxWidth()) { Text("ذخیره تنظیمات") }
+                        Text("نسخه برنامه: 0.1.0", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    if (selectedPage == "chat" && roomId.isNotBlank()) {
                         Divider()
                         Text("اتاق: $roomId", style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,9 +305,10 @@ class MainActivity : ComponentActivity() {
                             AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(Uri.parse(stream)); start() } },
                                 modifier = Modifier.fillMaxWidth().height(190.dp))
                         }
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                        Text("برای ساخت اتاق، ابتدا «میزبان شو» را بزن. گوشی‌های دیگر باید به همان وای‌فای وصل باشند.")
+                    } else if (selectedPage == "chat") {
+                        Text("گفتگو و فایل‌ها", style = MaterialTheme.typography.headlineSmall)
+                        Text("ابتدا از بخش اتصال وارد یک اتاق شو تا گفتگو و انتقال فایل فعال شود.")
+                        Button(onClick = { selectedPage = "connect" }) { Text("رفتن به اتصال") }
                     }
                 }
             }
