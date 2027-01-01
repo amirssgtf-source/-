@@ -7,6 +7,7 @@
     <application
         android:allowBackup="false"
         android:label="DARK NET"
+        android:icon="@drawable/ic_dark_net"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
