@@ -315,6 +315,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    }
+
     private fun queryName(uri: Uri): String? {
         return contentResolver.query(uri, null, null, null, null)?.use { c ->
             val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
