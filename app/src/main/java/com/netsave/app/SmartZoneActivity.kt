@@ -41,7 +41,7 @@ class SmartZoneActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00D6C9), secondary = Color(0xFF7C83FF), background = Color(0xFF080B12), surface = Color(0xFF111827))) {
                 SmartZoneScreen(
                     initialHost = intent.getStringExtra("host"),
                     initialRoomId = intent.getStringExtra("roomId"),
@@ -141,7 +141,7 @@ private fun SmartZoneScreen(initialHost: String?, initialRoomId: String?, initia
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("NET SAVE SMART ZONE", style = MaterialTheme.typography.headlineSmall)
+        Text("DARK NET • SMART ZONE", style = MaterialTheme.typography.headlineSmall)
         Text(status, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(host, { host = it.trimEnd('/') }, label = { Text("آدرس میزبان") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(roomId, { roomId = it.trim() }, label = { Text("شناسه اتاق") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
