@@ -40,7 +40,15 @@ import javax.crypto.SecretKey
 class SmartZoneActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { SmartZoneScreen() } }
+        setContent {
+            MaterialTheme {
+                SmartZoneScreen(
+                    initialHost = intent.getStringExtra("host"),
+                    initialRoomId = intent.getStringExtra("roomId"),
+                    initialMember = intent.getStringExtra("member")
+                )
+            }
+        }
     }
 }
 
@@ -50,15 +58,15 @@ private data class PeerPresence(
 )
 
 @Composable
-private fun SmartZoneScreen() {
+private fun SmartZoneScreen(initialHost: String?, initialRoomId: String?, initialMember: String?) {
     val context = LocalContext.current
     val vaultDir = remember { File(context.filesDir, "smart-vault").apply { mkdirs() } }
     var tab by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("سه ابزار هوشمند NET SAVE") }
     var vaultFiles by remember { mutableStateOf(vaultDir.listFiles()?.filter { it.extension == "nts" } ?: emptyList()) }
-    var roomId by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("http://192.168.1.1:8787") }
-    var member by remember { mutableStateOf("") }
+    var roomId by remember { mutableStateOf(initialRoomId.orEmpty()) }
+    var host by remember { mutableStateOf(initialHost?.trimEnd('/').orEmpty().ifBlank { "http://192.168.1.1:8787" }) }
+    var member by remember { mutableStateOf(initialMember.orEmpty()) }
     var peers by remember { mutableStateOf(emptyList<PeerPresence>()) }
     var myLocation by remember { mutableStateOf<Location?>(null) }
     var hasLocationPermission by remember {
